@@ -87,11 +87,24 @@ class PlanTests(unittest.TestCase):
 
     def test_banned_or_unlisted_technique_blocks_mode(self):
         gw = make_gateway(
-            self.tmp, allowed_technique_tags=["RECON_PASSIVE", "RECON_ACTIVE"]
+            self.tmp,
+            allowed_technique_tags=[
+                "RECON_PASSIVE", "RECON_ACTIVE", "THIRD_PARTY_SERVICE_TESTING"
+            ],
         )
         self.plan(gw, "subdomains", "example.com")  # allowed
         with self.assertRaises(ReconPlanError):
             self.plan(gw, "recon", "example.com")  # needs more tags
+
+    def test_subdomains_mode_requires_third_party_permission(self):
+        gw = make_gateway(
+            self.tmp, allowed_technique_tags=["RECON_PASSIVE", "RECON_ACTIVE"]
+        )
+        with self.assertRaises(ReconPlanError):
+            # subdomains mode touches third-party S3 infra (s3scanner) and
+            # optionally GitHub/GitLab search APIs - must be explicitly
+            # permitted, not just RECON_ACTIVE.
+            self.plan(gw, "subdomains", "example.com")
 
     def test_passive_mode_requires_third_party_permission(self):
         gw = make_gateway(

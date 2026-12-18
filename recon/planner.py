@@ -50,7 +50,11 @@ MODE_TAGS = {
     # third-party services (misconfig-mapper), so they are not purely passive.
     "passive": {"RECON_PASSIVE", "RECON_ACTIVE", "THIRD_PARTY_SERVICE_TESTING"},
     "osint": {"RECON_PASSIVE", "RECON_ACTIVE", "THIRD_PARTY_SERVICE_TESTING"},
-    "subdomains": {"RECON_PASSIVE", "RECON_ACTIVE"},
+    "subdomains": {
+        "RECON_PASSIVE",
+        "RECON_ACTIVE",
+        "THIRD_PARTY_SERVICE_TESTING",
+    },
     "zen": {
         "RECON_PASSIVE",
         "RECON_ACTIVE",

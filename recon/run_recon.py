@@ -49,13 +49,28 @@ def slug_from_scope(path: Path) -> str:
 
 
 def filter_outputs(gw: PolicyGateway, recon_root: Path, evidence_dir: Path) -> None:
-    """Write scope-filtered host lists so triage never reads out-of-scope hosts."""
-    for rel in ("subdomains/subdomains.txt", "webs/webs.txt"):
+    """Write scope-filtered host lists so triage never reads out-of-scope hosts.
+
+    "webs/webs_all.txt" is reconftw's own canonical combined list of live
+    web targets (webs.txt + webs_uncommon_ports.txt) - it's what reconftw's
+    own modules read everywhere else. "webs/webs.txt" alone is only
+    populated during subdomain enumeration and can be empty for a plain
+    web-mode run against a single host, so it's used only as a fallback,
+    matching reconftw's own fallback logic in modules/web.sh.
+    """
+    sources = [("subdomains/subdomains.txt", "subdomains_subdomains")]
+    webs_all = recon_root / "webs" / "webs_all.txt"
+    if webs_all.exists() and webs_all.stat().st_size > 0:
+        sources.append(("webs/webs_all.txt", "webs_webs"))
+    else:
+        sources.append(("webs/webs.txt", "webs_webs"))
+
+    for rel, out_label in sources:
         src = recon_root / rel
         if not src.exists():
             continue
         kept, dropped = partition_hosts(gw, src.read_text().splitlines())
-        out = evidence_dir / ("in_scope_" + rel.replace("/", "_"))
+        out = evidence_dir / ("in_scope_" + out_label + ".txt")
         out.write_text("\n".join(kept) + ("\n" if kept else ""))
         gw.audit.log(
             event="recon_output_filter",

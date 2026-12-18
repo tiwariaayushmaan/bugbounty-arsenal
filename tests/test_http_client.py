@@ -160,6 +160,230 @@ class HttpClientTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_response_larger_than_cap_is_truncated_in_memory(self):
+        class _BigHandler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"x" * 2000)
+
+        server = HTTPServer(("127.0.0.1", 0), _BigHandler)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            client = TesterHttpClient(
+                self.gw, "capped-finding", Path(self.tmp) / "evidence", max_body_bytes=500
+            )
+            result = client.request(
+                "GET", f"http://127.0.0.1:{port}/", technique_tags={"IDOR_TESTING"}
+            )
+            self.assertTrue(result.body_capped)
+            self.assertLessEqual(len(result.body), 500)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class RedirectSafetyTests(unittest.TestCase):
+    """The core safety property: a redirect to a host outside the active
+    scope must never actually be contacted, confirmed by having the
+    out-of-scope target flip a flag if it's ever hit."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        scope = {
+            "program_name": "Redirect safety test",
+            "platform": "self_hosted_lab",
+            "confirmed_by_user": True,
+            # Only the literal string "127.0.0.1" is in scope - "localhost"
+            # resolves to the same loopback interface but is a different
+            # hostname string, so it's out of scope by exact-match rules.
+            "in_scope": [{"type": "ip", "value": "127.0.0.1"}],
+            "out_of_scope": [],
+            "allowed_technique_tags": ["IDOR_TESTING"],
+            "banned_technique_tags": [],
+            "rate_limit": {"requests_per_second": 1000},
+            "data_handling_rules": "n/a",
+            "raw_program_text": "fixture",
+        }
+        path = Path(self.tmp) / "scope.json"
+        path.write_text(json.dumps(scope))
+        self.gw = PolicyGateway(path, evidence_dir=Path(self.tmp) / "evidence")
+
+        self.out_of_scope_hit = threading.Event()
+
+        class _OutOfScopeHandler(BaseHTTPRequestHandler):
+            hit_event = self.out_of_scope_hit
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.hit_event.set()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"OUT OF SCOPE REACHED")
+
+        self.target_server = HTTPServer(("127.0.0.1", 0), _OutOfScopeHandler)
+        self.target_port = self.target_server.server_address[1]
+        threading.Thread(target=self.target_server.serve_forever, daemon=True).start()
+
+        class _RedirectHandler(BaseHTTPRequestHandler):
+            target_port = self.target_port
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path == "/go-out-of-scope":
+                    self.send_response(302)
+                    self.send_header(
+                        "Location", f"http://localhost:{self.target_port}/"
+                    )
+                    self.end_headers()
+                elif self.path == "/go-in-scope":
+                    self.send_response(302)
+                    self.send_header("Location", "/landed")
+                    self.end_headers()
+                elif self.path == "/landed":
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"landed in scope")
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+        self.source_server = HTTPServer(("127.0.0.1", 0), _RedirectHandler)
+        self.source_port = self.source_server.server_address[1]
+        threading.Thread(target=self.source_server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.source_server.shutdown()
+        self.source_server.server_close()
+        self.target_server.shutdown()
+        self.target_server.server_close()
+
+    def test_redirect_to_out_of_scope_host_is_never_followed(self):
+        client = TesterHttpClient(self.gw, "redirect-test", Path(self.tmp) / "evidence")
+        result = client.request(
+            "GET",
+            f"http://127.0.0.1:{self.source_port}/go-out-of-scope",
+            technique_tags={"IDOR_TESTING"},
+        )
+        self.assertFalse(self.out_of_scope_hit.is_set(), "out-of-scope target was contacted")
+        self.assertEqual(result.status, 302)
+        self.assertIsNotNone(result.redirect_blocked_to)
+        self.assertIn("localhost", result.redirect_blocked_to)
+        self.assertIn("redirect was NOT followed", result.evidence_path.read_text())
+
+    def test_redirect_to_out_of_scope_host_is_audit_logged(self):
+        client = TesterHttpClient(self.gw, "redirect-test", Path(self.tmp) / "evidence")
+        client.request(
+            "GET",
+            f"http://127.0.0.1:{self.source_port}/go-out-of-scope",
+            technique_tags={"IDOR_TESTING"},
+        )
+        log_text = (Path(self.tmp) / "evidence" / "audit.log.jsonl").read_text()
+        entries = [json.loads(l) for l in log_text.strip().splitlines()]
+        blocked = [e for e in entries if e.get("event") == "redirect_blocked"]
+        self.assertEqual(len(blocked), 1)
+        self.assertIn("localhost", blocked[0]["to_url"])
+
+    def test_redirect_to_in_scope_host_is_followed_normally(self):
+        client = TesterHttpClient(self.gw, "redirect-test", Path(self.tmp) / "evidence")
+        result = client.request(
+            "GET",
+            f"http://127.0.0.1:{self.source_port}/go-in-scope",
+            technique_tags={"IDOR_TESTING"},
+        )
+        self.assertEqual(result.status, 200)
+        self.assertEqual(result.body, b"landed in scope")
+        self.assertIsNone(result.redirect_blocked_to)
+
+
+class SessionCookieTests(unittest.TestCase):
+    """A client instance should carry cookies across requests, needed for
+    authenticated bug classes like IDOR/broken access control."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        scope = {
+            "program_name": "Session test",
+            "platform": "self_hosted_lab",
+            "confirmed_by_user": True,
+            "in_scope": [{"type": "ip", "value": "127.0.0.1"}],
+            "out_of_scope": [],
+            "allowed_technique_tags": ["AUTH_TESTING"],
+            "banned_technique_tags": [],
+            "rate_limit": {"requests_per_second": 1000},
+            "data_handling_rules": "n/a",
+            "raw_program_text": "fixture",
+        }
+        path = Path(self.tmp) / "scope.json"
+        path.write_text(json.dumps(scope))
+        self.gw = PolicyGateway(path, evidence_dir=Path(self.tmp) / "evidence")
+
+        class _SessionHandler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path == "/login":
+                    self.send_response(200)
+                    self.send_header("Set-Cookie", "session=authed-123; Path=/")
+                    self.end_headers()
+                elif self.path == "/whoami":
+                    cookie = self.headers.get("Cookie", "NONE")
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(f"cookie-seen:{cookie}".encode())
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+        self.server = HTTPServer(("127.0.0.1", 0), _SessionHandler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_cookie_set_by_one_request_is_sent_on_the_next(self):
+        client = TesterHttpClient(self.gw, "session-test", Path(self.tmp) / "evidence")
+        client.request(
+            "GET", f"http://127.0.0.1:{self.port}/login", technique_tags={"AUTH_TESTING"}
+        )
+        result = client.request(
+            "GET", f"http://127.0.0.1:{self.port}/whoami", technique_tags={"AUTH_TESTING"}
+        )
+        self.assertIn(b"cookie-seen:session=authed-123", result.body)
+
+    def test_cookie_is_visible_in_logged_evidence(self):
+        client = TesterHttpClient(self.gw, "session-test", Path(self.tmp) / "evidence")
+        client.request(
+            "GET", f"http://127.0.0.1:{self.port}/login", technique_tags={"AUTH_TESTING"}
+        )
+        result = client.request(
+            "GET", f"http://127.0.0.1:{self.port}/whoami", technique_tags={"AUTH_TESTING"}
+        )
+        text = result.evidence_path.read_text()
+        self.assertIn("Cookie: session=authed-123", text)
+
+    def test_separate_client_instances_do_not_share_cookies(self):
+        client1 = TesterHttpClient(self.gw, "session-a", Path(self.tmp) / "evidence")
+        client1.request(
+            "GET", f"http://127.0.0.1:{self.port}/login", technique_tags={"AUTH_TESTING"}
+        )
+        client2 = TesterHttpClient(self.gw, "session-b", Path(self.tmp) / "evidence")
+        result = client2.request(
+            "GET", f"http://127.0.0.1:{self.port}/whoami", technique_tags={"AUTH_TESTING"}
+        )
+        self.assertIn(b"cookie-seen:NONE", result.body)
+
 
 if __name__ == "__main__":
     unittest.main()

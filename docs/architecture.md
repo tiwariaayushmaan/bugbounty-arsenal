@@ -66,9 +66,13 @@ methodology note rather than a fabricated manual narrative.
 - `gateway/` — enforcement code: scope matching, technique allow/deny,
   rate limiting, audit logging. Pure Python stdlib, no external deps.
 - `recon/` — wrappers around recon tools that call through the gateway.
+- `testing/` — the scope-gated, evidence-logging HTTP client the tester and
+  validator playbooks use for manual request-by-request testing (not a
+  scanner — one request at a time, driven by an explicit hypothesis).
+  Stdlib-only (urllib), same reasoning as `gateway/`.
 - `playbooks/` — markdown instructions for each reasoning phase.
 - `evidence/` — per-target, per-finding raw logs (gitignored by default —
   this is scan data, not source code).
 - `reports/` — generated finding skeletons.
 - `targets/` — working notes per program/lab.
-- `docs/` — this file, intake questions, cost/pacing notes.
+- `docs/` — this file, intake questions, cost/pacing notes, hardening notes.
