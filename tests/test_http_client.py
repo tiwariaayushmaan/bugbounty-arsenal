@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -383,6 +384,197 @@ class SessionCookieTests(unittest.TestCase):
             "GET", f"http://127.0.0.1:{self.port}/whoami", technique_tags={"AUTH_TESTING"}
         )
         self.assertIn(b"cookie-seen:NONE", result.body)
+
+
+class RateLimitBackoffTests(unittest.TestCase):
+    """Adaptive backoff: consecutive 429/WAF-looking responses should make
+    the client self-throttle before its next request, on top of (not
+    instead of) the gateway's own fixed-rate limiter."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        scope = {
+            "program_name": "Backoff test",
+            "platform": "self_hosted_lab",
+            "confirmed_by_user": True,
+            "in_scope": [{"type": "ip", "value": "127.0.0.1"}],
+            "out_of_scope": [],
+            "allowed_technique_tags": ["IDOR_TESTING"],
+            "banned_technique_tags": [],
+            "rate_limit": {"requests_per_second": 1000},
+            "data_handling_rules": "n/a",
+            "raw_program_text": "fixture",
+        }
+        path = Path(self.tmp) / "scope.json"
+        path.write_text(json.dumps(scope))
+        self.gw = PolicyGateway(path, evidence_dir=Path(self.tmp) / "evidence")
+
+        class _Server(BaseHTTPRequestHandler):
+            hit_count = 0
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                _Server.hit_count += 1
+                if _Server.hit_count <= 2:
+                    self.send_response(429)
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+
+        self.handler_cls = _Server
+        self.server = HTTPServer(("127.0.0.1", 0), _Server)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_429_is_flagged_and_counts_consecutively(self):
+        client = TesterHttpClient(self.gw, "backoff-test", Path(self.tmp) / "evidence")
+        with unittest.mock.patch("testing.http_client.time.sleep"):
+            r1 = client.request(
+                "GET", f"http://127.0.0.1:{self.port}/", technique_tags={"IDOR_TESTING"}
+            )
+            r2 = client.request(
+                "GET", f"http://127.0.0.1:{self.port}/", technique_tags={"IDOR_TESTING"}
+            )
+            r3 = client.request(
+                "GET", f"http://127.0.0.1:{self.port}/", technique_tags={"IDOR_TESTING"}
+            )
+        self.assertTrue(r1.waf_block_suspected)
+        self.assertEqual(r1.consecutive_blocks, 1)
+        self.assertTrue(r2.waf_block_suspected)
+        self.assertEqual(r2.consecutive_blocks, 2)
+        self.assertFalse(r3.waf_block_suspected)
+        self.assertEqual(r3.consecutive_blocks, 0)  # resets on a non-blocked response
+        self.assertEqual(r3.status, 200)
+
+    def test_backoff_sleep_is_called_with_increasing_duration(self):
+        client = TesterHttpClient(self.gw, "backoff-test2", Path(self.tmp) / "evidence")
+        with unittest.mock.patch("testing.http_client.time.sleep") as mock_sleep:
+            client.request(
+                "GET", f"http://127.0.0.1:{self.port}/", technique_tags={"IDOR_TESTING"}
+            )  # 429 #1 -> consecutive_blocks becomes 1, no backoff slept yet (happens before next call)
+            client.request(
+                "GET", f"http://127.0.0.1:{self.port}/", technique_tags={"IDOR_TESTING"}
+            )  # before this call: consecutive_blocks=1 -> sleeps 2**1=2s; then 429 #2 -> becomes 2
+        # Only one sleep call expected so far: before the 2nd request.
+        mock_sleep.assert_called_once_with(2)
+
+    def test_waf_block_signature_detected_on_403(self):
+        class _WafServer(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(403)
+                self.end_headers()
+                self.wfile.write(b"<html>Request blocked by Incapsula</html>")
+
+        server = HTTPServer(("127.0.0.1", 0), _WafServer)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            client = TesterHttpClient(self.gw, "waf-sig-test", Path(self.tmp) / "evidence")
+            result = client.request(
+                "GET", f"http://127.0.0.1:{port}/", technique_tags={"IDOR_TESTING"}
+            )
+            self.assertTrue(result.waf_block_suspected)
+            self.assertIn("looks like a WAF/rate-limit block", result.evidence_path.read_text())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_ordinary_403_without_waf_signature_is_not_flagged(self):
+        class _PlainForbidden(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(403)
+                self.end_headers()
+                self.wfile.write(b"Forbidden: you do not have access to this resource")
+
+        server = HTTPServer(("127.0.0.1", 0), _PlainForbidden)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            client = TesterHttpClient(self.gw, "plain-403-test", Path(self.tmp) / "evidence")
+            result = client.request(
+                "GET", f"http://127.0.0.1:{port}/", technique_tags={"IDOR_TESTING"}
+            )
+            self.assertFalse(result.waf_block_suspected)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class ProxyPassthroughTests(unittest.TestCase):
+    """Confirms proxy_url actually routes requests through the given proxy,
+    the way pointing this client at Burp/Caido would work in practice."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        scope = {
+            "program_name": "Proxy test",
+            "platform": "self_hosted_lab",
+            "confirmed_by_user": True,
+            "in_scope": [{"type": "domain", "value": "example-via-proxy.test"}],
+            "out_of_scope": [],
+            "allowed_technique_tags": ["IDOR_TESTING"],
+            "banned_technique_tags": [],
+            "rate_limit": {"requests_per_second": 1000},
+            "data_handling_rules": "n/a",
+            "raw_program_text": "fixture",
+        }
+        path = Path(self.tmp) / "scope.json"
+        path.write_text(json.dumps(scope))
+        self.gw = PolicyGateway(path, evidence_dir=Path(self.tmp) / "evidence")
+
+    def test_request_is_routed_through_configured_proxy(self):
+        seen_request_lines = []
+
+        class _FakeProxy(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                # A forward HTTP proxy receives the FULL target URL as the
+                # request path, not just "/" - confirming this proves the
+                # request actually went to the proxy, not direct to the
+                # (nonexistent) target host.
+                seen_request_lines.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"via-proxy-ok")
+
+        proxy = HTTPServer(("127.0.0.1", 0), _FakeProxy)
+        proxy_port = proxy.server_address[1]
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        try:
+            client = TesterHttpClient(
+                self.gw, "proxy-test", Path(self.tmp) / "evidence",
+                proxy_url=f"http://127.0.0.1:{proxy_port}",
+            )
+            # example-via-proxy.test does not resolve - if this request
+            # reaches the real target instead of the proxy, it fails with
+            # a DNS/connection error rather than succeeding.
+            result = client.request(
+                "GET", "http://example-via-proxy.test/some/path",
+                technique_tags={"IDOR_TESTING"},
+            )
+            self.assertEqual(result.status, 200)
+            self.assertEqual(result.body, b"via-proxy-ok")
+            self.assertEqual(len(seen_request_lines), 1)
+            self.assertIn("example-via-proxy.test/some/path", seen_request_lines[0])
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
 
 
 if __name__ == "__main__":

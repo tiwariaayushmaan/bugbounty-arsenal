@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import fnmatch
+import ipaddress
 import threading
 import time
 from pathlib import Path
@@ -63,9 +64,24 @@ class PolicyGateway:
         if asset_type in ("domain", "ip", "other", "mobile_app"):
             return host == asset_value
         if asset_type == "ip_range":
-            # Minimal, deliberate: exact value or simple prefix match only.
-            # Extend with ipaddress.ip_network if/when a program needs CIDR.
-            return host == asset_value
+            # Real CIDR containment, not a string comparison. Only matches
+            # when `host` is itself a literal IP address - deliberately
+            # does NOT resolve a domain name to an IP and check that,
+            # because the resolved address can change between the scope
+            # check and the actual request (DNS rebinding / TOCTOU), and a
+            # domain's current IP is not a reliable scope boundary anyway
+            # (shared hosting, CDNs, load balancers). If a program's scope
+            # is an IP range, target it by IP, not by a domain that
+            # happens to resolve there right now.
+            try:
+                network = ipaddress.ip_network(asset_value, strict=False)
+                addr = ipaddress.ip_address(host)
+            except ValueError:
+                return False
+            try:
+                return addr in network
+            except TypeError:
+                return False  # mismatched IP version (v4 host vs v6 range or vice versa)
         return False
 
     def is_host_in_scope(self, host: str) -> bool:

@@ -33,6 +33,16 @@ TECHNIQUE_TAGS = {
     "CORS_TESTING",
     "SSTI_TESTING",
     "RATE_LIMIT_TESTING",
+    "RACE_CONDITION_TESTING",     # concurrent-request exploitation of
+                                  # single-use/transactional flows - distinct
+                                  # from RATE_LIMIT_TESTING, which is about
+                                  # testing/bypassing a rate limiter itself
+    "OUT_OF_BAND_TESTING",        # any technique that sends target-derived
+                                  # data to an external callback/collaborator
+                                  # server to confirm blind SSRF/XXE/RCE -
+                                  # requires THIRD_PARTY_SERVICE_TESTING too
+                                  # when using a public OOB provider, since
+                                  # interaction data transits a third party
     "FILE_UPLOAD_TESTING",
     "API_SCHEMA_DISCOVERY",
 

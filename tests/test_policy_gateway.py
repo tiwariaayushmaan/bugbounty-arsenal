@@ -84,6 +84,63 @@ class HostScopeTests(unittest.TestCase):
         gw.check_host("APP.EXAMPLE.COM")  # should not raise
 
 
+class CidrScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.evidence_dir = Path(self.tmpdir) / "evidence"
+
+    def _gateway(self, **overrides):
+        scope_path = make_scope_file(self.tmpdir, **overrides)
+        return PolicyGateway(scope_path, evidence_dir=self.evidence_dir)
+
+    def test_ip_within_cidr_range_is_in_scope(self):
+        gw = self._gateway(
+            in_scope=[{"type": "ip_range", "value": "10.20.0.0/16"}],
+        )
+        gw.check_host("10.20.5.200")  # should not raise
+
+    def test_ip_outside_cidr_range_is_denied(self):
+        gw = self._gateway(
+            in_scope=[{"type": "ip_range", "value": "10.20.0.0/16"}],
+        )
+        with self.assertRaises(PolicyViolation):
+            gw.check_host("10.21.0.1")
+
+    def test_cidr_boundary_addresses(self):
+        gw = self._gateway(
+            in_scope=[{"type": "ip_range", "value": "192.168.1.0/24"}],
+        )
+        gw.check_host("192.168.1.0")    # network address - in range
+        gw.check_host("192.168.1.255")  # broadcast address - in range
+        with self.assertRaises(PolicyViolation):
+            gw.check_host("192.168.2.0")
+
+    def test_domain_name_never_matches_an_ip_range(self):
+        """A domain is never treated as being 'inside' an IP range, even if
+        it currently resolves there - scope checks are string/IP-literal
+        based, not DNS-resolution based (see policy_gateway.py docstring on
+        why: avoids DNS-rebinding / TOCTOU scope bypass)."""
+        gw = self._gateway(
+            in_scope=[{"type": "ip_range", "value": "10.0.0.0/8"}],
+        )
+        with self.assertRaises(PolicyViolation):
+            gw.check_host("app.example.com")
+
+    def test_malformed_cidr_in_scope_file_matches_nothing_rather_than_crashing(self):
+        gw = self._gateway(
+            in_scope=[{"type": "ip_range", "value": "not-a-cidr"}],
+        )
+        with self.assertRaises(PolicyViolation):
+            gw.check_host("10.0.0.1")
+
+    def test_ipv6_host_does_not_match_ipv4_range(self):
+        gw = self._gateway(
+            in_scope=[{"type": "ip_range", "value": "10.0.0.0/8"}],
+        )
+        with self.assertRaises(PolicyViolation):
+            gw.check_host("::1")
+
+
 class TechniqueScopeTests(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
