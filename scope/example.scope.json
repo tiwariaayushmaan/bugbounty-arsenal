@@ -1,0 +1,67 @@
+{
+  "program_name": "OWASP Juice Shop (local lab)",
+  "platform": "self_hosted_lab",
+  "program_url": "https://owasp.org/www-project-juice-shop/",
+  "confirmed_by_user": true,
+  "confirmed_at": "2026-12-18T00:00:00Z",
+  "created_at": "2026-12-18T00:00:00Z",
+  "updated_at": "2026-12-18T00:00:00Z",
+  "in_scope": [
+    {
+      "type": "domain",
+      "value": "localhost:3000",
+      "max_severity": null,
+      "notes": "Local Juice Shop instance, started by us. Not a real company asset."
+    }
+  ],
+  "out_of_scope": [],
+  "allowed_technique_tags": [
+    "RECON_PASSIVE",
+    "RECON_ACTIVE",
+    "DIR_FUZZING",
+    "PARAM_FUZZING",
+    "XSS_TESTING",
+    "SQLI_MANUAL",
+    "SQLI_AUTOMATED_TOOL",
+    "SSRF_TESTING",
+    "IDOR_TESTING",
+    "AUTH_TESTING",
+    "CSRF_TESTING",
+    "CORS_TESTING",
+    "SSTI_TESTING",
+    "FILE_UPLOAD_TESTING",
+    "API_SCHEMA_DISCOVERY",
+    "AUTOMATED_SCANNER_GENERIC"
+  ],
+  "banned_technique_tags": [
+    "DOS_LOAD_TESTING",
+    "SOCIAL_ENGINEERING",
+    "PHYSICAL_TESTING",
+    "DATA_EXFILTRATION_BULK",
+    "PAYMENT_FLOW_REAL_MONEY",
+    "THIRD_PARTY_SERVICE_TESTING"
+  ],
+  "banned_techniques_raw_notes": "N/A - this is our own local lab instance, not a real program. Banned tags above are kept for pipeline-testing purposes (to exercise the gateway's deny path) rather than because Juice Shop itself forbids them.",
+  "rate_limit": {
+    "requests_per_second": 50,
+    "concurrent_connections": 10,
+    "notes": "Local instance, generous limit is fine - this is just to exercise the rate limiter code."
+  },
+  "test_accounts": [
+    {
+      "role": "standard_user",
+      "username_env_var": "JUICESHOP_USER",
+      "password_env_var": "JUICESHOP_PASS",
+      "notes": "Register a throwaway account directly in the running Juice Shop instance."
+    }
+  ],
+  "required_headers": [],
+  "data_handling_rules": "Local lab only, no real user data exists. No special handling required.",
+  "safe_harbor": {
+    "provided": true,
+    "notes": "We own/run this instance ourselves."
+  },
+  "disclosure_notes": "N/A - practice lab, not a real disclosure.",
+  "special_instructions": "This scope file exists purely to validate the pipeline end-to-end before any real program is touched.",
+  "raw_program_text": "N/A - self-hosted OWASP Juice Shop instance run locally for pipeline testing. No external program page applies."
+}

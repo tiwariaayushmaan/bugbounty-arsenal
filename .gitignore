@@ -1,0 +1,25 @@
+# Scan data / evidence - this is captured data, not source code. Keep it
+# out of git by default; push it somewhere else deliberately if you ever
+# want to archive a specific engagement's evidence.
+evidence/
+targets/*/evidence/
+
+# Secrets - never commit real credentials
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Reports may contain target-specific detail before you've redacted it -
+# review before committing any specific report, don't bulk-commit this dir.
+reports/*.md
+!reports/.gitkeep
+!reports/TEMPLATE.md
+
+# OS cruft
+.DS_Store
