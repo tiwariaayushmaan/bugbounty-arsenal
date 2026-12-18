@@ -70,6 +70,9 @@ methodology note rather than a fabricated manual narrative.
   validator playbooks use for manual request-by-request testing (not a
   scanner — one request at a time, driven by an explicit hypothesis).
   Stdlib-only (urllib), same reasoning as `gateway/`.
+- `engines/` — vulnerability-class detection logic (IDOR, race conditions,
+  JWT/auth, SSRF, blind SQLi, XSS execution confirmation) built on top of
+  `testing/http_client.py`. See `engines/README.md`.
 - `playbooks/` — markdown instructions for each reasoning phase.
 - `evidence/` — per-target, per-finding raw logs (gitignored by default —
   this is scan data, not source code).

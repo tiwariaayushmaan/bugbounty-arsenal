@@ -106,10 +106,8 @@ Being direct about this rather than implying the pipeline is "done":
   against one version of reconftw's source. It will drift silently if
   reconftw changes its module behavior; re-check it after any reconftw
   upgrade (see the note already in `recon/README.md`).
-- **IP/CIDR scope matching is a placeholder** (`_host_matches_asset` in
-  `gateway/policy_gateway.py` treats `ip_range` as an exact string match,
-  not real CIDR containment). Fine for the single-IP lab case tested here;
-  not sufficient for a program whose scope includes an actual IP range.
+- ~~IP/CIDR scope matching is a placeholder~~ **Fixed in the round 2
+  hardening pass below** - real CIDR containment via `ipaddress`.
 - **Only tested against one target: a deliberately vulnerable local lab.**
   Real programs will have different noise levels, WAFs, rate limiting
   behavior, and auth flows than anything exercised here. The architecture
@@ -129,3 +127,125 @@ before this pass, provided a human still drives triage and testing
 decisions and reviews every finding before submission - which was always
 the plan (see "Automate up to a verified proof of concept, then stop" in
 the project's original scope discussion).
+
+---
+
+## Round 2: building real offensive capability (`engines/`)
+
+Prompted by an explicit expert-perspective review scoring this project
+4/10 on "offensive capability of its own" - fair, since up to this point
+"testing" meant a human calling `client.request()` one line at a time.
+This round built `engines/` - a decision-making layer for specific,
+well-understood vulnerability classes - and found five more real bugs
+along the way, each confirmed empirically and now regression-tested, not
+just asserted.
+
+### 1. `interactsh-client` 1.2.2 silently failed to decrypt real interactions
+
+Building `engines/oob.py`, the first real end-to-end test against
+ProjectDiscovery's public infrastructure logged
+`[ERR] Could not unmarshal interaction data` for both a real DNS and a
+real HTTP interaction that the server had genuinely received - the client
+just couldn't decrypt them. Root cause: the version installed by
+reconftw's installer (1.2.2) was outdated. Upgrading to 1.4.1 fixed it
+immediately, confirmed by re-triggering the same interactions and seeing
+them decrypt and display correctly. Lesson generalized into the module's
+own docstring: "if this engine ever silently stops seeing interactions, a
+stale client version is the first thing to check."
+
+### 2. OOB interactions could be silently lost forever (real logic bug)
+
+`OOBSession.wait_for_interaction(host)` read new interaction data and
+discarded anything not matching the host it was currently waiting for.
+If host B's interaction arrived while something else was waiting on host
+A, it was gone - a later `wait_for_interaction(host_B)` call would never
+see it, because the bytes had already been read from the underlying
+stream. Found via a real test failure (`test_second_payload_from_same_pool_is_independent`),
+not predicted in advance. Fixed by accumulating every interaction ever
+seen in a claimable buffer rather than treating a read as a one-shot,
+use-it-or-lose-it event. Verified two ways: the original test (real
+network timing) now passes reliably, and a new deterministic test
+(`test_interaction_is_not_lost_if_seen_during_a_different_hosts_wait`)
+reproduces the exact scenario without depending on real network race
+timing at all.
+
+### 3. `wait_for_interaction` matched the wrong protocol
+
+An HTTP fetch triggers a DNS lookup first. Without a protocol filter,
+waiting for "the interaction for this host" returned the DNS lookup
+instead of the HTTP request that followed moments later - technically
+correct (it *is* an interaction for that host) but not what an SSRF/XSS
+test actually wants to confirm. Added an optional `protocol` filter.
+
+### 4. A non-threaded test server made a real race condition impossible to trigger
+
+Building `engines/race.py`'s first vulnerable-server test fixture using
+plain `http.server.HTTPServer` (which handles requests sequentially), the
+test failed - because there was no actual concurrency for a race to occur
+in. Switched to `ThreadingHTTPServer`. Worth flagging precisely because
+it's an easy trap: a test that "looks like" it's testing concurrency can
+silently not be, and the failure mode (the engine looks broken) is
+indistinguishable from the engine actually being broken unless you notice
+the test fixture itself isn't concurrent.
+
+### 5. `sqli_blind.py`'s original API couldn't express a real, common case
+
+Validating `engines/sqli_blind.py` against Juice Shop's actual, live login
+SQL injection (confirmed real: an always-true payload logs in as admin,
+status 200; an always-false payload returns 401) exposed a design gap -
+the engine only supported injecting a payload into a URL query parameter,
+but Juice Shop's login SQLi lives in a POST JSON body field. Fixed by
+switching to the same `build_request(payload) -> (method, url, headers,
+body)` pattern already used in `engines/ssrf.py`, which handles both
+shapes. The real Juice Shop login bypass is now correctly detected by the
+actual engine function, not just by a synthetic test.
+
+### Other fixes in this round, lower-severity
+
+- **Real CIDR matching.** `ip_range` scope assets now use `ipaddress`
+  containment instead of exact string comparison (a known placeholder
+  flagged in round 1). Tested at CIDR boundaries and for IPv4/IPv6
+  mismatch.
+- **Scope-checked redirects, Burp proxy passthrough, adaptive WAF/429
+  backoff** added to `testing/http_client.py`, alongside
+  `request_burst()` for race-condition testing (synchronized concurrent
+  requests, explicitly gated behind a new `RACE_CONDITION_TESTING` tag and
+  a bounded `max_count` so it stays a deliberate testing technique, not a
+  flood primitive).
+- **A scope-check ordering bug in `xss_confirm.py`:** an earlier version
+  checked whether Playwright was importable *before* checking scope, so a
+  missing/misconfigured Playwright install silently skipped scope
+  enforcement entirely instead of still blocking an out-of-scope request.
+  Found via a real environment issue during testing (this machine has two
+  `python3` interpreters - Homebrew's and the system one - and Playwright
+  was only installed for one of them, so which `python3` ran first on
+  PATH silently changed test behavior). Fixed the ordering so scope is
+  always checked first, and added a deterministic regression test that
+  doesn't depend on reproducing that exact environment quirk.
+- **Unclosed `HTTPError` objects** in `testing/http_client.py` (a small
+  resource leak, surfaced as a `ResourceWarning` once warnings were run
+  as errors) - `HTTPError` is itself a file-like object and needs closing
+  like any response.
+
+### What each engine was validated against, honestly
+
+| Engine | Synthetic vulnerable/secure pair | Real Juice Shop result |
+|---|---|---|
+| `idor.py` | yes | **Confirmed a real IDOR** - one user's token reads another user's `/rest/basket/<id>` |
+| `race.py` | yes (real concurrency via `ThreadingHTTPServer`) | Not re-tested live - this Juice Shop version has no named race-condition challenge; synthetic validation follows the same methodology PortSwigger's own labs use (isolated, repeatable vulnerable-vs-secure comparison) |
+| `jwt_auth.py` | yes | Correctly reports safe/inconclusive against Juice Shop's real RS256 tokens - good calibration evidence, not just "doesn't crash" |
+| `ssrf.py` | yes (incl. a real OOB confirmation against live interactsh) | Correctly reported **inconclusive**, not a false positive, when Juice Shop's own anti-SSRF detection blocked the request before any fetch happened |
+| `sqli_blind.py` | yes (real sqlite3 injection vs. parameterized query) | **Confirmed the real, live login SQL injection bypass** |
+| `xss_confirm.py` | yes | **Confirmed real JS execution** on Juice Shop's actual client-side search (a case plain `urllib` cannot evaluate at all, since it never runs JS) - note: this did not flip Juice Shop's own challenge-tracker to "solved", since the engine deliberately uses a marker-based payload instead of the exact canonical `alert()` payload their detection hooks; the underlying vulnerability and real execution are still genuinely confirmed |
+
+### What's still not done (carried forward, still true)
+
+Everything listed at the end of round 1 is still accurate: triage is
+manual, duplicate detection is a checklist, `MODE_TAGS` needs re-checking
+after reconftw upgrades, this has only ever been tested against one
+(now better-covered, but still singular) target, and there is no
+autonomous candidate-to-tester handoff - a human or Copilot-on-explicit-
+instruction still decides what to test and when. Building `engines/`
+makes each individual test smarter; it does not make the overall pipeline
+autonomous.
+

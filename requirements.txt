@@ -1,0 +1,22 @@
+# Python dependencies beyond the standard library.
+#
+# Everything else in this project (gateway/, recon/, testing/) is
+# deliberately stdlib-only. playwright is the one real third-party
+# dependency, needed by engines/xss_confirm.py to prove a payload actually
+# EXECUTES as JavaScript in a real browser, rather than just appearing in
+# the HTML source - this is also the only way to evaluate JS-heavy SPAs
+# (client-side routing, content injected after page load) at all, since
+# testing/http_client.py's plain urllib never executes any JS.
+#
+# Install:
+#   pip3 install -r requirements.txt
+#   python3 -m playwright install chromium
+#
+# Note: if your system has more than one `python3` on PATH (e.g. both the
+# system Python and a Homebrew-installed one), make sure you install this
+# into, and later run tests/engines with, the SAME interpreter - installing
+# playwright for one python3 and running code with a different one looks
+# like "playwright isn't installed" with no obvious explanation. This bit
+# a real test run during development (see docs/hardening_notes.md).
+
+playwright>=1.60,<2
