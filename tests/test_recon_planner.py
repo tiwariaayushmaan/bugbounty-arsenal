@@ -116,6 +116,18 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-l", p.argv)
         self.assertIn("-w", p.argv)
 
+    def test_ip_asset_only_allows_web_mode(self):
+        gw = make_gateway(
+            self.tmp,
+            in_scope=[{"type": "ip", "value": "127.0.0.1"}],
+        )
+        with self.assertRaises(ReconPlanError):
+            self.plan(gw, "subdomains", "127.0.0.1")
+        p = self.plan(gw, "web", "127.0.0.1")
+        self.assertEqual(p.kind, "ip")
+        self.assertEqual(p.list_file_lines, ["127.0.0.1"])
+        self.assertIn("-l", p.argv)
+
     def test_unknown_target_and_mode_rejected(self):
         gw = make_gateway(self.tmp)
         with self.assertRaises(ReconPlanError):

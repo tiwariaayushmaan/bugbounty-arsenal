@@ -15,6 +15,8 @@ Design rules:
     explicitly in scope before a wildcard recon run is planned.
   * An exact-domain asset is never subdomain-enumerated; only the web mode
     against that single host is allowed.
+  * An IP asset is treated the same as an exact domain: web mode only, no
+    subdomain enumeration (meaningless for a bare IP).
 """
 from __future__ import annotations
 
@@ -111,6 +113,8 @@ def candidate_targets(gw: PolicyGateway) -> dict:
             candidates[value[2:]] = "wildcard"
         elif asset.type == "domain" and ":" not in value and "/" not in value:
             candidates.setdefault(value, "exact_domain")
+        elif asset.type == "ip" and ":" not in value and "/" not in value:
+            candidates.setdefault(value, "ip")
     return candidates
 
 
@@ -138,9 +142,10 @@ def plan_recon(
     candidates = candidate_targets(gw)
     if not candidates:
         raise ReconPlanError(
-            "The scope file has no domain or wildcard assets reconftw can "
-            "target (ports like 'localhost:3000', IPs and apps are not "
-            "supported by this wrapper)."
+            "The scope file has no domain, wildcard, or bare-IP assets "
+            "reconftw can target (host:port values and mobile apps are not "
+            "supported by this wrapper - reconftw only takes a domain or IP, "
+            "never a port)."
         )
 
     if target is None:
@@ -174,9 +179,10 @@ def plan_recon(
             ) from e
         raise ReconPlanError(str(e)) from e
 
-    if kind == "exact_domain" and mode != "web":
+    if kind in ("exact_domain", "ip") and mode != "web":
+        kind_label = "exact-domain" if kind == "exact_domain" else "IP"
         raise ReconPlanError(
-            f"'{target}' is an exact-domain asset, not a wildcard, so "
+            f"'{target}' is an {kind_label} asset, not a wildcard, so "
             f"subdomain enumeration is not authorized. Only --mode web is "
             f"allowed for it."
         )
@@ -184,7 +190,7 @@ def plan_recon(
     rps = max(1, int(math.floor(gw.scope.rate_limit.requests_per_second)))
     argv = ["-d", target]
     list_lines = []
-    if kind == "exact_domain":
+    if kind in ("exact_domain", "ip"):
         list_lines = [target]
         argv += ["-l", list_file]
     argv += [MODE_FLAGS[mode], "-q", str(rps), "--adaptive-rate", "-o", output_dir]

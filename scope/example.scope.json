@@ -11,7 +11,13 @@
       "type": "domain",
       "value": "localhost:3000",
       "max_severity": null,
-      "notes": "Local Juice Shop instance, started by us. Not a real company asset."
+      "notes": "Local Juice Shop instance, started by us. Not a real company asset. Kept for reference only - reconftw cannot target a host:port value, see the 'ip' entry below for the actual recon target."
+    },
+    {
+      "type": "ip",
+      "value": "127.0.0.1",
+      "max_severity": null,
+      "notes": "Same local Juice Shop instance, addressed by IP so the recon wrapper (reconftw only accepts domains/IPs, never a port) can target it. Juice Shop listens on port 3000, which reconftw's uncommon-web-ports list already includes."
     }
   ],
   "out_of_scope": [],
@@ -20,6 +26,7 @@
     "RECON_ACTIVE",
     "DIR_FUZZING",
     "PARAM_FUZZING",
+    "PORT_SCANNING",
     "XSS_TESTING",
     "SQLI_MANUAL",
     "SQLI_AUTOMATED_TOOL",
