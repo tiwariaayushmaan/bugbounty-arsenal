@@ -1,0 +1,37 @@
+identifier,asset_type,instruction,eligible_for_bounty,eligible_for_submission,availability_requirement,confidentiality_requirement,integrity_requirement,max_severity,system_tags,created_at,updated_at
+vercel.app,URL,,true,true,,,,critical,,2022-09-29 21:48:06 UTC,2022-09-30 14:57:43 UTC
+vercel.com,URL,,true,true,,,,critical,,2022-09-29 21:48:22 UTC,2022-09-30 14:57:43 UTC
+*.vercel.live,WILDCARD,"",true,true,,,,critical,,2022-12-20 04:51:40 UTC,2023-05-15 16:39:27 UTC
+*.vercel.com,WILDCARD,,true,true,not_defined,not_defined,not_defined,critical,,2024-09-04 11:59:53 UTC,2025-03-07 12:30:58 UTC
+*.vercel.app,WILDCARD,"*.vercel.app hosts applications belonging to our customers. If you believe you have found a vulnerability on a *.vercel.app website, please contact the customer directly",false,false,,,,critical,,2024-10-24 14:24:30 UTC,2024-10-24 14:24:30 UTC
+https://github.com/vercel,SOURCE_CODE,"If you have found a repository configuration issue (e.g. vulnerable GitHub Action), please report this here.
+
+Out of scope:
+- Vulnerable/outdated dependencies
+- Best practices
+- Bugs in the code itself: please report this to our responsible disclosure program instead.",true,true,not_defined,not_defined,not_defined,critical,,2024-10-24 14:27:28 UTC,2024-10-24 14:27:28 UTC
+v0.dev,URL,,true,true,,,,critical,,2024-12-16 09:12:25 UTC,2024-12-16 09:12:25 UTC
+v0.app,URL,"",true,true,,,,critical,,2026-06-11 18:12:59 UTC,2026-06-11 18:12:59 UTC
+Vercel sandbox,OTHER,"Vercel Sandbox lets customers run programs in an isolated environment, take disk snapshots, limit egress network connections, and perform credential brokering at the networking level.
+
+The Firecracker microVM is the isolation boundary; escaping the container into the guest OS alone does not qualify. In-scope findings include escapes to the underlying host, cross-tenant access on another customer's sandbox, Sandbox firewall bypasses, Vercel-side exposure of brokered credentials, and Sandbox control-plane authentication or authorization flaws.
+
+See Sandbox-specific architecture, examples, known findings, testing instructions and out of scope exclusions in the attached document.  ",true,true,medium,high,high,critical,,2026-08-10 20:05:34 UTC,2026-10-16 22:38:46 UTC
+https://github.com/nitrojs/nitro,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/nuxt/nuxt,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/sveltejs/svelte,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel-labs/agent-skills,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel-labs/skills,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/ai,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/chat,SOURCE_CODE,"",true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-12-01 20:22:25 UTC
+https://github.com/vercel/flags,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/next.js,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/swr,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/turborepo,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/vercel,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/workflow,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/eve,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/vercel/ms,SOURCE_CODE,,true,true,,,,critical,,2026-09-21 16:58:02 UTC,2026-09-21 16:58:02 UTC
+https://github.com/sveltejs/kit,SOURCE_CODE,,true,true,,,,critical,,2026-10-20 15:16:42 UTC,2026-10-20 15:16:42 UTC
+https://github.com/better-auth/better-auth,SOURCE_CODE,"In scope for core library issues, out of scope for example code / reference code or documentation unless documentation is severely putting users in harm way",true,true,,,,critical,,2026-10-30 20:28:04 UTC,2026-10-30 20:28:04 UTC
+ https://github.com/vercel-labs/**,SOURCE_CODE,Only non-experimental repos,false,true,,,,high,,2026-12-08 04:15:23 UTC,2026-12-16 17:10:26 UTC

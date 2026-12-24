@@ -45,6 +45,14 @@ TECHNIQUE_TAGS = {
                                   # interaction data transits a third party
     "FILE_UPLOAD_TESTING",
     "API_SCHEMA_DISCOVERY",
+    "OPEN_REDIRECT_TESTING",
+    "HTTP_SMUGGLING_TESTING",      # request smuggling probes can desync a
+                                   # shared connection/cache and affect
+                                   # OTHER users' traffic, not just the
+                                   # tester's own - kept separate from
+                                   # AUTOMATED_SCANNER_GENERIC so a program
+                                   # can allow generic scanning without
+                                   # implicitly allowing this riskier class
 
     # Generally high-risk, usually restricted or banned
     "AUTOMATED_SCANNER_GENERIC", # e.g. nuclei/nessus-style broad scanners
